@@ -26,7 +26,7 @@ class AlphaBetaAgent:
         if result != 0:
             return float(result if abs(result) == 1 else 0)
         if depth <= 0:
-            return float(np.tanh(self.game.getScore(board, 1) / max(1, self.game.n * self.game.n)))
+            return float(np.tanh(self.game.getScore(board, 1) / board.size))
 
         valid = np.flatnonzero(self.game.getValidMoves(board, 1))
         value = -math.inf

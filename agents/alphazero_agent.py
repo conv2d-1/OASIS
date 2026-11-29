@@ -10,9 +10,9 @@ from search.mcts import MCTS
 class AlphaZeroAgent:
     """Saved-model player migrated from the original CLI implementation."""
 
-    def __init__(self, game, checkpoint, simulations):
+    def __init__(self, game, checkpoint, simulations, *, regret=False):
         self.game = game
-        self.model = NNetWrapper(game)
+        self.model = NNetWrapper(game, regret=regret)
         path = Path(checkpoint)
         self.model.load_checkpoint(path.parent, path.name)
         self.args = SimpleNamespace(numMCTSSims=simulations, cpuct=1.0)

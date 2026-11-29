@@ -200,7 +200,7 @@ body.light .square:hover { background: #c5dcd5; }
 .setup-side-heading b { font-size: 13px; }
 .setup-side-heading small { margin-top: 4px; color: var(--muted); font-size: 10px; }
 .setup-select-label { display: block; margin-top: 16px; color: var(--muted); font-size: 10px; }
-.setup-select-label select { display: block; width: 100%; margin-top: 7px; padding: 11px 12px; border: 1px solid rgba(191, 229, 217, .18); border-radius: 8px; outline: 0; background: #12352f; color: var(--ink); font-size: 12px; }
+.setup-select-label select, .setup-select-label input { display: block; width: 100%; margin-top: 7px; padding: 11px 12px; border: 1px solid rgba(191, 229, 217, .18); border-radius: 8px; outline: 0; background: #12352f; color: var(--ink); font-size: 12px; }
 .setup-select-label option { background: #17352f; color: #f4f7f5; }
 .setup-config { min-height: 82px; margin-top: 12px; }
 .setup-config-empty { display: flex; align-items: center; min-height: 72px; color: var(--muted); font-size: 11px; line-height: 1.55; }
@@ -226,7 +226,7 @@ body:not(.light) .result-meta { color: #bfe5d9; }
 body.light .setup-card { border-color: rgba(15, 118, 110, .24); background: linear-gradient(145deg, #ffffff, #e8f3ef); color: #17352f; box-shadow: 0 30px 90px rgba(23, 53, 47, .2); }
 body.light .setup-side { border-color: rgba(15, 118, 110, .16); background: rgba(255,255,255,.7); }
 body.light .setup-side-heading, body.light .setup-footer { border-color: rgba(15, 118, 110, .13); }
-body.light .setup-select-label select, body.light .setup-param input, body.light .setup-param select { border-color: rgba(15, 118, 110, .18); background: #ffffff; color: #17352f; }
+body.light .setup-select-label select, body.light .setup-select-label input, body.light .setup-param input, body.light .setup-param select { border-color: rgba(15, 118, 110, .18); background: #ffffff; color: #17352f; }
 body.light .setup-select-label option, body.light .setup-param select option { background: #ffffff; color: #17352f; }
 body.light .selected-model-row { background: rgba(15,118,110,.08); }
 @media (max-width: 650px) {

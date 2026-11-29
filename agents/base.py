@@ -9,21 +9,27 @@ class HumanOthelloPlayer:
 
     def play(self, board):
         valid = self.game.getValidMoves(board, 1)
-        pass_action = self.game.getActionSize() - 1
-        if valid[pass_action]:
+        rows, cols = self.game.getBoardSize()
+        pass_action = rows * cols
+        if self.game.name == "othello" and valid[pass_action]:
             print("No legal placement. Passing.")
             return pass_action
 
-        size = self.game.n
-        print("Legal moves (row, column):", [divmod(int(action), size) for action in np.flatnonzero(valid)])
+        actions = np.flatnonzero(valid)
+        gravity = self.game.name == "connect4"
+        print("Legal columns:" if gravity else "Legal moves (row, column):",
+              actions.tolist() if gravity else [divmod(int(action), cols) for action in actions])
         while True:
             try:
-                row, column = map(int, input("Enter row and column: ").split())
+                if gravity:
+                    row, column = 0, int(input("Enter column: "))
+                else:
+                    row, column = map(int, input("Enter row and column: ").split())
             except ValueError:
-                print("Enter two integers.")
+                print("Enter a column." if gravity else "Enter two integers.")
                 continue
-            if 0 <= row < size and 0 <= column < size:
-                action = row * size + column
+            if 0 <= row < rows and 0 <= column < cols:
+                action = row * cols + column
                 if valid[action]:
                     return action
             print("Illegal move.")

@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 
 from agents.factory import agent_catalog
 from api.game_service import GameManager
+from games import make_game, parse_size
 
 ROOT = Path(__file__).resolve().parents[1]
 manager = GameManager(ROOT)
@@ -28,7 +29,8 @@ class PlayerConfig(BaseModel):
 
 
 class CreateGameRequest(BaseModel):
-    board_size: Literal[6, 8] = 8
+    game: Literal["othello", "gomoku", "connect4"] = "othello"
+    board_size: int | tuple[int, int] | None = None
     black: PlayerConfig
     white: PlayerConfig
 
@@ -43,15 +45,19 @@ def health():
 
 
 @app.get("/api/agents")
-def list_agents():
-    return {"agents": agent_catalog(ROOT)}
+def list_agents(game: str | None = None, board_size: str | None = None):
+    try:
+        selected = make_game(game, parse_size(board_size) if board_size else None) if game else None
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"agents": agent_catalog(ROOT, selected)}
 
 
 @app.post("/api/games")
 def create_game(request: CreateGameRequest):
     players = {"black": request.black.model_dump(), "white": request.white.model_dump()}
     try:
-        session = manager.create(request.board_size, players)
+        session = manager.create(request.board_size, players, name=request.game)
     except FileNotFoundError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except NotImplementedError as exc:

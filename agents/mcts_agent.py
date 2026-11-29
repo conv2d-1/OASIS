@@ -14,7 +14,7 @@ class HeuristicEvaluator:
     def predict(self, board):
         valid = self.game.getValidMoves(board, 1).astype(np.float64)
         policy = valid / valid.sum()
-        value = np.tanh(self.game.getScore(board, 1) / max(1, self.game.n * self.game.n))
+        value = np.tanh(self.game.getScore(board, 1) / board.size)
         return policy, float(value)
 
 

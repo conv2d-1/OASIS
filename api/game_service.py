@@ -4,14 +4,15 @@ from time import perf_counter
 from uuid import uuid4
 
 from agents.factory import build_agent, choose_action
-from othello.game import OthelloGame
+from games import make_game
+from othello.game import Game
 from othello.state import GameState
 
 
 @dataclass
 class GameSession:
     game_id: str
-    game: OthelloGame
+    game: Game
     state: GameState
     players: dict
     agents: dict
@@ -27,8 +28,8 @@ class GameManager:
         self.root = root
         self.sessions: dict[str, GameSession] = {}
 
-    def create(self, board_size: int, players: dict) -> GameSession:
-        game = OthelloGame(board_size)
+    def create(self, board_size, players: dict, *, name="othello") -> GameSession:
+        game = make_game(name, board_size)
         agents = {
             side: build_agent(self.root, game, config)
             for side, config in players.items()
@@ -95,9 +96,12 @@ class GameManager:
         board = session.state.board
         valid = [] if session.finished else [int(i) for i, value in enumerate(session.game.getValidMoves(board, session.state.current_player)) if value]
         side = "black" if session.state.current_player == 1 else "white"
+        rows, cols = session.game.getBoardSize()
         return {
             "id": session.game_id,
-            "board_size": session.game.n,
+            "game": session.game.name,
+            "board_size": rows if rows == cols else [rows, cols],
+            "pass_action": rows * cols if session.game.name == "othello" else None,
             "board": board.tolist(),
             "current_player": session.state.current_player,
             "current_side": side,

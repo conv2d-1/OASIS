@@ -2,12 +2,19 @@
 
 **Othello Arena for Search and Interactive Self-play**
 
-OASIS 用于在黑白棋上研究强化学习、搜索算法和自博弈方法。当前仓库保留可运行的 AlphaZero 训练、模型评估和命令行对战实现。RGSC、Web API、前端和 Docker 部分已建立目录，并在对应文件中标记 TODO。
+OASIS 用于在黑白棋、五子棋和四子棋上研究强化学习、搜索和自博弈。三个棋种共用 OASIS 的训练、竞技场、MCTS、模型和对局服务。运行 RGSC、DDP 与网页的命令见 [训练与合并验证](docs/training.md)。
 
 ## 安装
 
 ```powershell
 python -m pip install -r requirements.txt
+```
+
+### 集成测试
+
+```powershell
+python -m pip install pytest httpx
+python -m pytest -q
 ```
 
 ## 命令行对战
@@ -96,7 +103,7 @@ OASIS/
 - models/networks.py 中的 PyTorch 策略价值网络
 - scripts/train.py 和 scripts/evaluate.py 中的命令行入口
 
-尚未实现的内容集中标记为 TODO，包括 RGSC、统一 Agent 接口、模型注册表、Web API、前端、实验配置、模型导出和自动化测试。
+实验配置和独立模型导出入口仍在开发。训练、对局和模型发现可以使用现有 CLI 与 API。
 
 核心实现来自 [suragnair/alpha-zero-general](https://github.com/suragnair/alpha-zero-general/tree/f1a78e0505c614205f8c60eaa82cd644a07a84b3)，沿用上游 MIT 许可证，见 LICENSE。
 
@@ -115,4 +122,4 @@ uvicorn api.main:app --reload --host 127.0.0.1 --port 8000
 python -m http.server 4173 --bind 127.0.0.1 --directory frontend
 ```
 
-访问 `http://127.0.0.1:4173/`。前端通过 API 选择真人、MCTS、Alpha-Beta、随机、贪心、AlphaZero 和 RGSC。AlphaZero 需要可发现的 checkpoint，RGSC 当前会返回未实现状态。
+访问 `http://127.0.0.1:4173/`。前端通过 API 选择真人、MCTS、Alpha-Beta、随机、贪心、AlphaZero 和 RGSC。两个神经网络选项会按棋种和尺寸筛选本地检查点。

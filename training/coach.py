@@ -9,6 +9,7 @@ import numpy as np
 from tqdm import tqdm
 
 from training.evaluator import Arena
+from training.distributed import episodes_for_rank, rank, sync_model
 from search.mcts import MCTS
 
 log = logging.getLogger(__name__)
@@ -19,18 +20,40 @@ class Coach():
     This class executes the self-play + learning. It uses the functions defined
     in the game and network interfaces. args are specified in scripts/train.py.
 
-    TODO: Keep RGSC-specific sampling and regret training outside this legacy
-    AlphaZero coach when that implementation is added.
     """
 
     def __init__(self, game, nnet, args):
         self.game = game
         self.nnet = nnet
-        self.pnet = self.nnet.__class__(self.game)  # the competitor network
+        self.pnet = self.nnet.__class__(game, device=nnet.device, regret=nnet.regret)
         self.args = args
-        self.mcts = MCTS(self.game, self.nnet, self.args)
+        self.iteration = 1
+        self.mcts = self._new_search()
         self.trainExamplesHistory = []  # history of examples from args.numItersForTrainExamplesHistory latest iterations
         self.skipFirstSelfPlay = False  # can be overriden in loadTrainExamples()
+
+    def _new_search(self):
+        return MCTS(self.game, self.nnet, self.args)
+
+    def _start_episode(self):
+        return self.game.getInitBoard(), 1, 0
+
+    def _search_policy(self, board, temp, ply):
+        return self.mcts.getActionProb(board, temp=temp)
+
+    def _observe_move(self, board, action, copies):
+        pass
+
+    def _finish_episode(self, examples, result):
+        value = result if abs(result) == 1 else 0
+        return [(board, pi, value * player * self.curPlayer) for board, player, pi, _ in examples]
+
+    def _train(self, examples):
+        self.nnet.train(examples)
+
+    def _accept(self, previous_wins, new_wins):
+        total = previous_wins + new_wins
+        return total > 0 and new_wins / total >= self.args.updateThreshold
 
     def executeEpisode(self):
         """
@@ -48,28 +71,26 @@ class Coach():
                            policy and v is the outcome (win +1, loss -1, draw 0).
         """
         trainExamples = []
-        board = self.game.getInitBoard()
-        self.curPlayer = 1
-        episodeStep = 0
+        board, self.curPlayer, episodeStep = self._start_episode()
 
         while True:
             episodeStep += 1
             canonicalBoard = self.game.getCanonicalForm(board, self.curPlayer)
             temp = int(episodeStep < self.args.tempThreshold)
 
-            pi = self.mcts.getActionProb(canonicalBoard, temp=temp)
+            pi = self._search_policy(canonicalBoard, temp, episodeStep - 1)
             sym = self.game.getSymmetries(canonicalBoard, pi)
             for b, p in sym:
                 trainExamples.append([b, self.curPlayer, p, None])
 
             action = np.random.choice(len(pi), p=pi)
+            self._observe_move(canonicalBoard, action, len(sym))
             board, self.curPlayer = self.game.getNextState(board, self.curPlayer, action)
 
             r = self.game.getGameEnded(board, self.curPlayer)
 
             if r != 0:
-                value = r if abs(r) == 1 else 0
-                return [(b, pi, value * player * self.curPlayer) for b, player, pi, _ in trainExamples]
+                return self._finish_episode(trainExamples, r)
 
     def learn(self):
         """
@@ -80,15 +101,19 @@ class Coach():
         only if it wins >= updateThreshold fraction of games.
         """
 
+        primary = rank() == 0
+        episodes = episodes_for_rank(self.args.numEps)
+        sync_model(self.nnet.nnet)
         for i in range(1, self.args.numIters + 1):
+            self.iteration = i
             # bookkeeping
             log.info(f'Starting Iter #{i} ...')
             # examples of the iteration
             if not self.skipFirstSelfPlay or i > 1:
                 iterationTrainExamples = deque([], maxlen=self.args.maxlenOfQueue)
 
-                for _ in tqdm(range(self.args.numEps), desc="Self Play"):
-                    self.mcts = MCTS(self.game, self.nnet, self.args)  # reset search tree
+                for _ in tqdm(range(episodes), desc="Self Play", disable=not primary):
+                    self.mcts = self._new_search()
                     iterationTrainExamples += self.executeEpisode()
 
                 # save the iteration examples to the history 
@@ -100,7 +125,8 @@ class Coach():
                 self.trainExamplesHistory.pop(0)
             # backup history to a file
             # NB! the examples were collected using the model from the previous iteration, so (i-1)  
-            self.saveTrainExamples(i - 1)
+            if primary:
+                self.saveTrainExamples(i - 1)
 
             # shuffle examples before training
             trainExamples = []
@@ -109,26 +135,28 @@ class Coach():
             shuffle(trainExamples)
 
             # training new network, keeping a copy of the old one
-            self.nnet.save_checkpoint(folder=self.args.checkpoint, filename='temp.pth.tar')
-            self.pnet.load_checkpoint(folder=self.args.checkpoint, filename='temp.pth.tar')
-            pmcts = MCTS(self.game, self.pnet, self.args)
+            if primary:
+                self.nnet.save_checkpoint(folder=self.args.checkpoint, filename='temp.pth.tar')
+                self.pnet.load_checkpoint(folder=self.args.checkpoint, filename='temp.pth.tar')
+                pmcts = MCTS(self.game, self.pnet, self.args)
 
-            self.nnet.train(trainExamples)
-            nmcts = MCTS(self.game, self.nnet, self.args)
+            self._train(trainExamples)
+            if primary:
+                nmcts = MCTS(self.game, self.nnet, self.args)
+                log.info('PITTING AGAINST PREVIOUS VERSION')
+                arena = Arena(lambda x: np.argmax(pmcts.getActionProb(x, temp=0)),
+                              lambda x: np.argmax(nmcts.getActionProb(x, temp=0)), self.game)
+                pwins, nwins, draws = arena.playGames(self.args.arenaCompare)
 
-            log.info('PITTING AGAINST PREVIOUS VERSION')
-            arena = Arena(lambda x: np.argmax(pmcts.getActionProb(x, temp=0)),
-                          lambda x: np.argmax(nmcts.getActionProb(x, temp=0)), self.game)
-            pwins, nwins, draws = arena.playGames(self.args.arenaCompare)
-
-            log.info('NEW/PREV WINS : %d / %d ; DRAWS : %d' % (nwins, pwins, draws))
-            if pwins + nwins == 0 or float(nwins) / (pwins + nwins) < self.args.updateThreshold:
-                log.info('REJECTING NEW MODEL')
-                self.nnet.load_checkpoint(folder=self.args.checkpoint, filename='temp.pth.tar')
-            else:
-                log.info('ACCEPTING NEW MODEL')
-                self.nnet.save_checkpoint(folder=self.args.checkpoint, filename=self.getCheckpointFile(i))
-                self.nnet.save_checkpoint(folder=self.args.checkpoint, filename='best.pth.tar')
+                log.info('NEW/PREV WINS : %d / %d ; DRAWS : %d' % (nwins, pwins, draws))
+                if not self._accept(pwins, nwins):
+                    log.info('REJECTING NEW MODEL')
+                    self.nnet.load_checkpoint(folder=self.args.checkpoint, filename='temp.pth.tar')
+                else:
+                    log.info('ACCEPTING NEW MODEL')
+                    self.nnet.save_checkpoint(folder=self.args.checkpoint, filename=self.getCheckpointFile(i))
+                    self.nnet.save_checkpoint(folder=self.args.checkpoint, filename='best.pth.tar')
+            sync_model(self.nnet.nnet)
 
     def getCheckpointFile(self, iteration):
         return 'checkpoint_' + str(iteration) + '.pth.tar'

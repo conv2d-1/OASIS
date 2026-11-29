@@ -1,9 +1,15 @@
 const SIZE = 8;
 const PASS = SIZE * SIZE;
 const API_BASE = window.OASIS_API_BASE || "http://127.0.0.1:8000";
+const GAME_SIZES = { othello: "8", gomoku: "9", connect4: "6x7" };
 
 const state = {
   board: createInitialBoard(),
+  game: "othello",
+  legal: [],
+  moveNumber: 0,
+  passAction: PASS,
+  result: null,
   currentPlayer: 1,
   mode: "human",
   gameStarted: false,
@@ -18,7 +24,7 @@ const state = {
   simulations: 50,
   players: {
     black: { type: "human", simulations: 50, depth: 4, checkpoint: "best.pth.tar" },
-    white: { type: "alphazero", simulations: 50, depth: 4, checkpoint: "best.pth.tar" },
+    white: { type: "mcts", simulations: 50, depth: 4, checkpoint: "best.pth.tar" },
   },
   events: [],
 };
@@ -28,6 +34,20 @@ const eventListEl = document.querySelector("#eventList");
 const setupOverlay = document.querySelector("#setupOverlay");
 let squareElements = [];
 let renderedBoard = null;
+let checkpointLists = {};
+const gameSetup = document.querySelector("#gameSetup");
+const sizeSetup = document.querySelector("#sizeSetup");
+
+function escapeHtml(value) {
+  const element = document.createElement("span");
+  element.textContent = value;
+  return element.innerHTML;
+}
+
+function currentLegal() {
+  if (state.gameOver || !state.gameStarted) return [];
+  return state.apiGameId ? state.legal : legalActions(state.board, state.currentPlayer);
+}
 
 async function apiRequest(path, options) {
   const response = await fetch(API_BASE + path, Object.assign({ headers: { "Content-Type": "application/json" } }, options || {}));
@@ -48,7 +68,16 @@ function apiPlayerConfig(config) {
 }
 
 function applyRemoteState(payload) {
+  if (state.game !== payload.game || state.board.length !== payload.board.length || state.board[0].length !== payload.board[0].length) {
+    squareElements = [];
+    renderedBoard = null;
+  }
   state.board = payload.board;
+  state.game = payload.game;
+  state.legal = payload.legal_actions;
+  state.passAction = payload.pass_action;
+  state.moveNumber = payload.move_number;
+  state.result = payload.result;
   state.currentPlayer = payload.current_player;
   state.lastAction = payload.last_action;
   state.gameOver = payload.status === "finished";
@@ -58,9 +87,15 @@ function applyRemoteState(payload) {
 async function startRemoteGame() {
   clearAiTimer();
   try {
+    const dimensions = sizeSetup.value.trim().toLowerCase().split("x").map(Number);
     const payload = await apiRequest("/api/games", {
       method: "POST",
-      body: JSON.stringify({ board_size: SIZE, black: apiPlayerConfig(state.players.black), white: apiPlayerConfig(state.players.white) }),
+      body: JSON.stringify({
+        game: gameSetup.value,
+        board_size: dimensions.length === 1 ? dimensions[0] : dimensions,
+        black: apiPlayerConfig(state.players.black),
+        white: apiPlayerConfig(state.players.white),
+      }),
     });
     state.apiGameId = payload.id;
     state.paused = false;
@@ -182,8 +217,10 @@ function isFinished(board) {
 }
 
 function actionName(action) {
-  if (action === PASS) return "Pass";
-  return String.fromCharCode(65 + (action % SIZE)) + (Math.floor(action / SIZE) + 1);
+  if (action === state.passAction) return "跳过";
+  if (state.game === "connect4") return "第 " + (action + 1) + " 列";
+  const cols = state.board[0].length;
+  return String.fromCharCode(65 + (action % cols)) + (Math.floor(action / cols) + 1);
 }
 
 const MODEL_LABELS = {
@@ -258,7 +295,7 @@ function configMarkup(side) {
   if (config.type === "alphabeta") {
     return '<div class="setup-param-grid single-param"><div class="setup-param"><label>搜索深度<input type="number" min="1" max="16" step="1" data-config-key="depth" value="' + config.depth + '"></label></div></div>';
   }
-  return '<div class="setup-param-grid"><div class="setup-param"><label>Checkpoint<select data-config-key="checkpoint"><option>best.pth.tar</option><option>checkpoint_10.pth.tar</option><option>checkpoint_20.pth.tar</option></select></label></div><div class="setup-param"><label>MCTS 模拟<input type="number" min="10" max="500" step="10" data-config-key="simulations" value="' + config.simulations + '"></label></div></div>';
+  return '<div class="setup-param-grid"><div class="setup-param"><label>Checkpoint<select data-config-key="checkpoint"></select></label></div><div class="setup-param"><label>MCTS 模拟<input type="number" min="10" max="500" step="10" data-config-key="simulations" value="' + config.simulations + '"></label></div></div>';
 }
 
 function renderSetupConfig(side) {
@@ -266,7 +303,13 @@ function renderSetupConfig(side) {
   const configEl = document.querySelector(side === "black" ? "#blackConfig" : "#whiteConfig");
   configEl.innerHTML = configMarkup(side);
   const checkpoint = configEl.querySelector('[data-config-key="checkpoint"]');
-  if (checkpoint) checkpoint.value = config.checkpoint;
+  if (checkpoint) {
+    const files = checkpointLists[config.type] || [];
+    if (!files.includes(config.checkpoint)) config.checkpoint = files[0] || "";
+    for (const file of files) checkpoint.add(new Option(file, file));
+    if (!files.length) checkpoint.add(new Option("没有匹配的检查点", ""));
+    checkpoint.value = config.checkpoint;
+  }
   configEl.querySelectorAll("[data-config-key]").forEach(function (input) {
     input.addEventListener("input", function () {
       const value = input.type === "number" ? Number(input.value) : input.value;
@@ -283,15 +326,21 @@ function renderSetup() {
 }
 
 function openSetup() {
-  renderSetup();
-apiRequest("/api/agents").then(function (payload) {
-  payload.agents.forEach(function (agent) {
-    document.querySelectorAll("#blackModelSetup option, #whiteModelSetup option").forEach(function (option) {
-      if (option.value === agent.type && !agent.available) option.textContent = option.textContent + " · unavailable";
-    });
-  });
-}).catch(function () { /* API status is shown when starting a game. */ });
+  refreshCheckpointLists();
   setupOverlay.classList.remove("hidden");
+}
+
+async function refreshCheckpointLists() {
+  const game = gameSetup.value, boardSize = sizeSetup.value.trim();
+  const query = new URLSearchParams({ game, board_size: boardSize });
+  try {
+    const payload = await apiRequest("/api/agents?" + query);
+    if (game !== gameSetup.value || boardSize !== sizeSetup.value.trim()) return;
+    checkpointLists = Object.fromEntries(payload.agents.map(agent => [agent.type, agent.checkpoints]));
+  } catch (error) {
+    checkpointLists = {};
+  }
+  renderSetup();
 }
 
 function closeSetup() {
@@ -299,11 +348,25 @@ function closeSetup() {
 }
 
 function buildBoard() {
+  const rows = state.board.length, cols = state.board[0].length;
+  const columns = document.querySelector(".top-coordinates");
+  const numbers = document.querySelector(".side-coordinates");
   boardEl.innerHTML = "";
-  squareElements = Array.from({ length: SIZE }, function () { return Array(SIZE); });
-  for (let row = 0; row < SIZE; row += 1) {
-    for (let col = 0; col < SIZE; col += 1) {
-      const action = row * SIZE + col;
+  const labels = (length, label) => Array.from({ length }, (_, index) => {
+    const item = document.createElement("span");
+    item.textContent = label(index);
+    return item;
+  });
+  columns.replaceChildren(...labels(cols, index => String.fromCharCode(65 + index)));
+  numbers.replaceChildren(...labels(rows, index => index + 1));
+  columns.style.gridTemplateColumns = boardEl.style.gridTemplateColumns = "repeat(" + cols + ", 1fr)";
+  numbers.style.gridTemplateRows = "repeat(" + rows + ", 1fr)";
+  boardEl.style.aspectRatio = cols + " / " + rows;
+  document.querySelector(".match-id").textContent = rows + "×" + cols;
+  squareElements = Array.from({ length: rows }, () => Array(cols));
+  for (let row = 0; row < rows; row += 1) {
+    for (let col = 0; col < cols; col += 1) {
+      const action = state.game === "connect4" ? col : row * cols + col;
       const square = document.createElement("button");
       square.className = "square";
       square.type = "button";
@@ -349,15 +412,19 @@ function updatePiece(square, previousValue, nextValue, initialRender) {
 function renderBoard() {
   const initialRender = squareElements.length === 0;
   if (initialRender) buildBoard();
-  const legal = state.gameOver || !state.gameStarted ? [] : legalActions(state.board, state.currentPlayer);
-  for (let row = 0; row < SIZE; row += 1) {
-    for (let col = 0; col < SIZE; col += 1) {
-      const action = row * SIZE + col;
+  const legal = currentLegal();
+  const rows = state.board.length, cols = state.board[0].length;
+  const gravity = state.game === "connect4";
+  for (let row = 0; row < rows; row += 1) {
+    for (let col = 0; col < cols; col += 1) {
+      const action = gravity ? col : row * cols + col;
       const square = squareElements[row][col];
       const previousValue = renderedBoard ? renderedBoard[row][col] : 0;
       updatePiece(square, previousValue, state.board[row][col], initialRender);
-      square.classList.toggle("legal", legal.includes(action) && action !== PASS);
-      square.classList.toggle("last-move", state.lastAction === action);
+      const landing = !gravity || (state.board[row][col] === 0 && (row === rows - 1 || state.board[row + 1][col] !== 0));
+      const last = !gravity || (state.board[row][col] !== 0 && (row === 0 || state.board[row - 1][col] === 0));
+      square.classList.toggle("legal", legal.includes(action) && landing);
+      square.classList.toggle("last-move", state.lastAction === action && last);
     }
   }
   renderedBoard = state.board.map(function (line) { return line.slice(); });
@@ -366,15 +433,20 @@ function renderBoard() {
 function renderStats() {
   const counts = countPieces(state.board);
   const occupied = counts.black + counts.white;
-  const legal = state.gameOver || !state.gameStarted ? [] : legalActions(state.board, state.currentPlayer);
+  const legal = currentLegal();
+  const capacity = state.board.length * state.board[0].length;
+  const turn = state.apiGameId ? state.moveNumber + 1 : Math.max(1, occupied - 3);
+  const pass = legal.includes(state.passAction);
   document.querySelector("#blackCount").textContent = counts.black;
   document.querySelector("#whiteCount").textContent = counts.white;
-  document.querySelector("#emptyCount").textContent = SIZE * SIZE - occupied;
+  document.querySelector("#emptyCount").textContent = capacity - occupied;
   document.querySelector("#leadMetric").textContent = Math.abs(counts.black - counts.white);
-  document.querySelector("#turnMetric").textContent = String(Math.max(1, occupied - 3)).padStart(2, "0");
-  document.querySelector("#progressText").textContent = occupied + " / 64";
-  document.querySelector("#progressBar").style.width = Math.max(6, (occupied / 64) * 100) + "%";
-  document.querySelector("#moveCounter").textContent = state.gameOver ? "对局已结束" : !state.gameStarted ? "等待开始 · 请先确认配置" : "第 " + Math.max(1, occupied - 3) + " 手 · " + (legal.length === 1 && legal[0] === PASS ? 0 : legal.length) + " 个合法位置";
+  document.querySelector("#turnMetric").textContent = String(turn).padStart(2, "0");
+  document.querySelector("#progressText").textContent = occupied + " / " + capacity;
+  document.querySelector("#progressBar").style.width = Math.max(6, (occupied / capacity) * 100) + "%";
+  document.querySelector("#moveCounter").textContent = state.gameOver ? "对局已结束" : !state.gameStarted ? "等待开始 · 请先确认配置" : "第 " + turn + " 手 · " + (pass ? "必须跳过" : legal.length + " 个合法走法");
+  document.querySelector("#passButton").classList.toggle("hidden", !pass || !isHumanTurn());
+  document.querySelector("#openSetupButton").disabled = state.gameStarted && !state.gameOver;
   document.querySelector("#turnLabel").textContent = state.gameOver ? "对局结束" : !state.gameStarted ? "等待开始" : (state.currentPlayer === 1 ? "黑方回合" : "白方回合");
   document.querySelector("#boardStatus").textContent = state.gameOver ? "已结束" : !state.gameStarted ? "未开始" : (isHumanTurn() ? "等待落子" : "AI 思考中");
   document.querySelector("#blackPlayerChip").classList.toggle("active-player", state.gameStarted && !state.gameOver && state.currentPlayer === 1);
@@ -393,7 +465,7 @@ function renderMode() {
   document.querySelector("#whiteName").textContent = modelName(-1);
   const summary = document.querySelector("#selectedModelsSummary");
   if (summary) {
-    summary.innerHTML = '<div class="selected-model-row"><b>黑方 · ' + modelName(1) + '</b><span>' + modelSummary(state.players.black) + '</span></div><div class="selected-model-row"><b>白方 · ' + modelName(-1) + '</b><span>' + modelSummary(state.players.white) + '</span></div>';
+    summary.innerHTML = '<div class="selected-model-row"><b>黑方 · ' + modelName(1) + '</b><span>' + escapeHtml(modelSummary(state.players.black)) + '</span></div><div class="selected-model-row"><b>白方 · ' + modelName(-1) + '</b><span>' + escapeHtml(modelSummary(state.players.white)) + '</span></div>';
   }
 }
 
@@ -404,13 +476,15 @@ function renderResult() {
     return;
   }
   const counts = countPieces(state.board);
+  const side = state.apiGameId
+    ? (Math.abs(state.result) === 1 ? state.result * state.currentPlayer : 0)
+    : Math.sign(counts.black - counts.white);
   let winner;
   if (state.endedManually) {
     winner = "对局中止";
-  } else if (counts.black === counts.white) {
+  } else if (side === 0) {
     winner = "和棋";
   } else {
-    const side = counts.black > counts.white ? 1 : -1;
     winner = (side === 1 ? "黑方" : "白方") + "获胜 · " + modelName(side);
   }
   document.querySelector("#resultWinner").textContent = winner;
@@ -423,7 +497,7 @@ function renderResult() {
 
 function renderEvents() {
   eventListEl.innerHTML = state.events.length ? state.events.map(function (event) {
-    return "<div class=\"event\"><time>" + event.time + "</time><span><b>" + event.text + "</b></span><span class=\"event-tag\">" + event.tag + "</span></div>";
+    return "<div class=\"event\"><time>" + event.time + "</time><span><b>" + escapeHtml(event.text) + "</b></span><span class=\"event-tag\">" + event.tag + "</span></div>";
   }).join("") : "<div class=\"event\"><time>--:--</time><span><b>等待第一步</b></span><span class=\"event-tag\">READY</span></div>";
 }
 
@@ -499,7 +573,7 @@ function playAction(action, source, inferenceMs) {
 }
 
 function handleHumanMove(action) {
-  if (!isHumanTurn() || state.paused) return;
+  if (!isHumanTurn() || state.paused || !currentLegal().includes(action)) return;
   if (state.apiGameId) { remoteMove(action); return; }
   playAction(action, "你");
 }
@@ -566,6 +640,9 @@ document.querySelectorAll(".mode-button").forEach(function (button) {
 
 document.querySelector("#blackModelSetup").addEventListener("change", function (event) { state.players.black.type = event.target.value; renderSetupConfig("black"); });
 document.querySelector("#whiteModelSetup").addEventListener("change", function (event) { state.players.white.type = event.target.value; renderSetupConfig("white"); });
+gameSetup.addEventListener("change", function () { sizeSetup.value = GAME_SIZES[gameSetup.value]; refreshCheckpointLists(); });
+sizeSetup.addEventListener("change", refreshCheckpointLists);
+document.querySelector("#passButton").addEventListener("click", function () { handleHumanMove(state.passAction); });
 document.querySelector("#confirmSetup").addEventListener("click", function () { closeSetup(); addEvent("对局配置已保存", "SETUP"); render(); });
 document.querySelector("#openSetupButton").addEventListener("click", openSetup);
 document.querySelector("#startButton").addEventListener("click", function () { if (state.gameStarted && !state.gameOver) endGame(); else startRemoteGame(); });
