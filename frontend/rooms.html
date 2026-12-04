@@ -1,0 +1,67 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OASIS · 远程房间</title><link rel="stylesheet" href="styles.css"><style>
+.room-page{max-width:980px;margin:0 auto;padding:48px 24px}
+.room-card{background:var(--panel,#fff);border:1px solid rgba(15,118,110,.18);border-radius:18px;padding:28px;margin-top:24px}
+.room-form{display:grid;grid-template-columns:1fr 140px 210px auto;gap:12px}
+.room-form.vs{grid-template-columns:1fr 210px auto}
+.params-row{display:flex;flex-wrap:wrap;align-items:center;gap:14px;margin-top:12px}
+.param{display:flex;align-items:center;gap:8px;font-size:14px;color:#334155;white-space:nowrap}
+.param input{width:84px;padding:8px;border-radius:8px;border:1px solid #b8d8d0}
+.param select{padding:8px;border-radius:8px;border:1px solid #b8d8d0;max-width:200px}
+.room-form input,.room-form select,.room-form button{padding:12px;border-radius:9px;border:1px solid #b8d8d0}
+.room-form button{background:#0f766e;color:white;cursor:pointer}
+.room-list{display:grid;gap:10px;margin-top:18px}
+.room-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;border:1px solid #d4e5df;border-radius:10px;background:#fff}
+.room-info{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;min-width:0}
+.room-no{font-weight:700;color:#0f766e;font-variant-numeric:tabular-nums}
+.room-names{color:#0f172a}
+.room-names .vs{color:#94a3b8;margin:0 6px}
+.room-badge{font-size:12px;padding:2px 8px;border-radius:999px;background:#e6f4ef;color:#0f766e;white-space:nowrap}
+.room-badge.playing{background:#fdf0e6;color:#b45309}
+.room-actions{display:flex;gap:8px;flex-shrink:0}
+.mini-button{padding:8px 14px;border-radius:8px;border:1px solid #0f766e;background:#fff;color:#0f766e;cursor:pointer;font:inherit;font-size:14px}
+.mini-button.primary{background:#0f766e;color:#fff}
+.mini-button:disabled{opacity:.4;cursor:not-allowed}
+.square.legal-opponent::after{content:"";width:13%;height:13%;border-radius:50%;background:rgba(249,115,22,.55);box-shadow:0 0 0 2px rgba(249,115,22,.16)}
+.legend-dot.opponent-dot{background:rgba(249,115,22,.75)}
+.legend-group{display:flex;gap:14px;flex-wrap:wrap}
+.room-game-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:6px}
+.room-game-head h2{margin:0}
+.room-game-head p{margin:0;color:var(--muted)}
+.spectator-tag{display:inline-block;margin-left:8px;padding:2px 10px;border-radius:999px;background:#eef2ff;color:#4338ca;font-size:12px;vertical-align:middle}
+.notice{color:#0f766e;margin-top:12px}
+.hidden{display:none!important}
+@media(max-width:650px){.room-form{grid-template-columns:1fr}.room-page{padding:24px 14px}.room-row{flex-direction:column;align-items:stretch}.room-actions{justify-content:flex-end}}
+</style></head><body class="light"><main class="room-page"><a href="index.html">← 返回当前对局</a><h1>远程对战房间</h1><p>输入昵称后创建或加入黑白棋房间，也可以观战进行中的对局。</p>
+
+<section class="room-card" id="identity"><div class="room-form" id="createForm"><input id="nickname" maxlength="24" placeholder="你的昵称（可留空，会自动分配）"><select id="color"><option value="black">创建时执黑</option><option value="white">创建时执白</option></select><select id="opponent"><option value="human">对手：真人</option></select><button id="create">创建房间</button></div><div class="params-row hidden" id="agentParams"><label class="param">模拟次数 <input id="agentSims" type="number" min="1" max="2000" value="50"></label><label class="param">搜索深度 <input id="agentDepth" type="number" min="1" max="32" value="4"></label><label class="param">检查点 <select id="agentCheckpoint"><option value="">自动选择</option></select></label></div><div class="params-row hidden" id="vsBlackRow"><label class="param">黑方模型 <select id="blackModel"></select></label><label class="param">模拟次数 <input id="blackSims" type="number" min="1" max="2000" value="50"></label><label class="param">搜索深度 <input id="blackDepth" type="number" min="1" max="32" value="4"></label><label class="param">检查点 <select id="blackCheckpoint"><option value="">自动选择</option></select></label></div><div class="params-row hidden" id="vsWhiteRow"><label class="param">白方模型 <select id="whiteModel"></select></label><label class="param">模拟次数 <input id="whiteSims" type="number" min="1" max="2000" value="50"></label><label class="param">搜索深度 <input id="whiteDepth" type="number" min="1" max="32" value="4"></label><label class="param">检查点 <select id="whiteCheckpoint"><option value="">自动选择</option></select></label></div><div class="room-form" style="margin-top:12px"><input id="roomId" placeholder="房间号，例如 1"><button id="join">进入房间</button></div><div id="message" class="notice"></div></section>
+
+<section class="room-card hidden" id="game">
+  <div class="room-game-head"><h2 id="roomTitle">房间</h2><p><span id="roomStatus"></span><span id="spectatorTag" class="spectator-tag hidden">观战中 · 只读</span><button class="mini-button hidden" id="closeRoom" style="margin-left:8px">结束房间</button></p></div>
+  <div class="players-row">
+    <div class="player-chip" id="blackPlayerChip">
+      <span class="stone black-stone"></span>
+      <span><b id="blackName">黑方</b><small>黑方 · <span id="blackCount">2</span></small></span>
+    </div>
+    <div class="turn-label" id="turnLabel">等待开始</div>
+    <div class="player-chip" id="whitePlayerChip">
+      <span class="stone white-stone"></span>
+      <span><b id="whiteName">白方</b><small>白方 · <span id="whiteCount">2</span></small></span>
+    </div>
+  </div>
+  <div class="board-frame">
+    <div class="board-coordinate top-coordinates" aria-hidden="true"><span>A</span><span>B</span><span>C</span><span>D</span><span>E</span><span>F</span><span>G</span><span>H</span></div>
+    <div class="board-with-side">
+      <div class="board-coordinate side-coordinates" aria-hidden="true"><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span></div>
+      <div class="board" id="board" role="grid" aria-label="黑白棋棋盘"></div>
+    </div>
+  </div>
+  <div class="board-footer">
+    <span class="legend-group"><span><span class="legend-dot legal-dot"></span> 我可落子</span><span><span class="legend-dot opponent-dot"></span> 对方可落子</span></span>
+    <span id="pieceCount"></span>
+    <span id="turn"></span>
+  </div>
+</section>
+
+<section class="room-card"><h2>房间列表</h2><p id="roomsMeta" class="notice">正在连接 API...</p><div id="rooms" class="room-list">正在加载...</div></section>
+
+</main><script>window.OASIS_API_BASE=window.location.protocol+"//"+window.location.hostname+":18081";</script><script src="rooms.js?v=20"></script></body></html>

@@ -15,8 +15,6 @@
             <div><span class="section-kicker">MATCH SETUP</span><h2 id="setupTitle">配置双方模型</h2><p>选择黑方和白方，确认后开始一局新的实验。</p></div>
             <span class="setup-step">01 / 01</span>
           </div>
-          <label class="setup-select-label">棋种<select id="gameSetup"><option value="othello">黑白棋</option><option value="gomoku">五子棋</option><option value="connect4">四子棋</option></select></label>
-          <label class="setup-select-label">棋盘尺寸<input id="sizeSetup" value="8" placeholder="例如 8 或 6x7" /></label>
           <div class="setup-grid">
             <section class="setup-side black-setup">
               <div class="setup-side-heading"><span class="stone black-stone"></span><div><b>黑方</b><small>先手 · Player 1</small></div></div>
@@ -29,7 +27,7 @@
               <div class="setup-config" id="whiteConfig"></div>
             </section>
           </div>
-          <div class="setup-footer"><p><span class="note-icon">i</span> AlphaZero 与 RGSC 显示匹配棋种和尺寸的检查点。四子棋点击列落子。</p><button class="primary-button" id="confirmSetup" type="button"><span>确定配置</span><span>↗</span></button></div>
+          <div class="setup-footer"><p><span class="note-icon">i</span> AlphaZero 与 RGSC 显示匹配棋种和尺寸的检查点。</p><button class="primary-button" id="confirmSetup" type="button"><span>确定配置</span><span>↗</span></button></div>
         </div>
       </div>
       <header class="topbar">
@@ -50,10 +48,11 @@
         <section class="hero-copy">
           <div class="eyebrow">SEARCH LAB / 01</div>
           <h1>让搜索过程<br /><em>变得可见。</em></h1>
-          <p>选择黑白棋、五子棋或四子棋，配置双方模型并逐手观察对局。</p>
+          <p>选择黑白棋，配置双方模型并逐手观察对局。</p>
           <div class="mode-switch" role="tablist" aria-label="对战模式">
             <button class="mode-button active" data-mode="match" role="tab" aria-selected="true" type="button">当前对局</button>
             <button class="mode-button" data-mode="replay" role="tab" aria-selected="false" type="button">对局记录</button>
+            <a class="mode-button" href="rooms.html">远程房间</a>
           </div>
         </section>
 
@@ -149,6 +148,7 @@
 
       <footer class="footer"><span>OASIS / Othello Arena for Search and Interactive Self-play</span><span>Research interface · v0.1</span></footer>
     </div>
+    <script>window.OASIS_API_BASE = window.location.protocol + "//" + window.location.hostname + ":18081";</script>
     <script src="app.js"></script>
   </body>
 </html>

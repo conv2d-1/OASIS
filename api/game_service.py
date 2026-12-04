@@ -42,6 +42,7 @@ class GameManager:
             agents=agents,
         )
         self.sessions[session.game_id] = session
+        self._auto_pass(session)
         return session
 
     def get(self, game_id: str) -> GameSession:
@@ -67,7 +68,29 @@ class GameManager:
             "inference_ms": inference_ms,
             "board": next_state.board.tolist(),
         })
+        self._auto_pass(session)
         return session
+
+    def _auto_pass(self, session: GameSession) -> None:
+        """No legal placement -> pass automatically; both stuck -> the game ends."""
+        board_size = session.state.board.shape[0]
+        pass_action = board_size * board_size
+        for _ in range(2):
+            if session.finished:
+                return
+            valid = session.game.getValidMoves(session.state.board, session.state.current_player)
+            if valid[:pass_action].any() or not valid[pass_action]:
+                return
+            player = session.state.current_player
+            session.state = session.game.nextState(session.state, pass_action)
+            session.moves.append({
+                "step": len(session.moves) + 1,
+                "player": player,
+                "action": pass_action,
+                "source": "pass",
+                "inference_ms": None,
+                "board": session.state.board.tolist(),
+            })
 
     def step(self, session: GameSession) -> GameSession:
         if session.finished:
@@ -94,18 +117,27 @@ class GameManager:
 
     def response(self, session: GameSession) -> dict:
         board = session.state.board
-        valid = [] if session.finished else [int(i) for i, value in enumerate(session.game.getValidMoves(board, session.state.current_player)) if value]
+        pass_action = None
+        valid: list[int] = []
+        opponent_valid: list[int] = []
         side = "black" if session.state.current_player == 1 else "white"
         rows, cols = session.game.getBoardSize()
+        if session.game.name == "othello":
+            pass_action = rows * cols
+        if not session.finished:
+            valid = [int(i) for i, value in enumerate(session.game.getValidMoves(board, session.state.current_player)) if value]
+            opponent_valid = [int(i) for i, value in enumerate(session.game.getValidMoves(board, -session.state.current_player)) if value]
+            opponent_valid = [a for a in opponent_valid if a != pass_action]
         return {
             "id": session.game_id,
             "game": session.game.name,
             "board_size": rows if rows == cols else [rows, cols],
-            "pass_action": rows * cols if session.game.name == "othello" else None,
+            "pass_action": pass_action,
             "board": board.tolist(),
             "current_player": session.state.current_player,
             "current_side": side,
             "legal_actions": valid,
+            "opponent_legal_actions": opponent_valid,
             "move_number": session.state.move_number,
             "last_action": session.state.last_action,
             "status": session.state.status,

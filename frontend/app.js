@@ -1,7 +1,6 @@
 const SIZE = 8;
 const PASS = SIZE * SIZE;
-const API_BASE = window.OASIS_API_BASE || "http://127.0.0.1:8000";
-const GAME_SIZES = { othello: "8", gomoku: "9", connect4: "6x7" };
+const API_BASE = window.OASIS_API_BASE || (window.location.protocol + "//" + window.location.hostname + ":8000");
 
 const state = {
   board: createInitialBoard(),
@@ -35,8 +34,6 @@ const setupOverlay = document.querySelector("#setupOverlay");
 let squareElements = [];
 let renderedBoard = null;
 let checkpointLists = {};
-const gameSetup = document.querySelector("#gameSetup");
-const sizeSetup = document.querySelector("#sizeSetup");
 
 function escapeHtml(value) {
   const element = document.createElement("span");
@@ -87,12 +84,11 @@ function applyRemoteState(payload) {
 async function startRemoteGame() {
   clearAiTimer();
   try {
-    const dimensions = sizeSetup.value.trim().toLowerCase().split("x").map(Number);
     const payload = await apiRequest("/api/games", {
       method: "POST",
       body: JSON.stringify({
-        game: gameSetup.value,
-        board_size: dimensions.length === 1 ? dimensions[0] : dimensions,
+        game: "othello",
+        board_size: 8,
         black: apiPlayerConfig(state.players.black),
         white: apiPlayerConfig(state.players.white),
       }),
@@ -331,11 +327,10 @@ function openSetup() {
 }
 
 async function refreshCheckpointLists() {
-  const game = gameSetup.value, boardSize = sizeSetup.value.trim();
-  const query = new URLSearchParams({ game, board_size: boardSize });
+  const query = new URLSearchParams({ game: "othello", board_size: "8" });
   try {
     const payload = await apiRequest("/api/agents?" + query);
-    if (game !== gameSetup.value || boardSize !== sizeSetup.value.trim()) return;
+    
     checkpointLists = Object.fromEntries(payload.agents.map(agent => [agent.type, agent.checkpoints]));
   } catch (error) {
     checkpointLists = {};
@@ -640,8 +635,6 @@ document.querySelectorAll(".mode-button").forEach(function (button) {
 
 document.querySelector("#blackModelSetup").addEventListener("change", function (event) { state.players.black.type = event.target.value; renderSetupConfig("black"); });
 document.querySelector("#whiteModelSetup").addEventListener("change", function (event) { state.players.white.type = event.target.value; renderSetupConfig("white"); });
-gameSetup.addEventListener("change", function () { sizeSetup.value = GAME_SIZES[gameSetup.value]; refreshCheckpointLists(); });
-sizeSetup.addEventListener("change", refreshCheckpointLists);
 document.querySelector("#passButton").addEventListener("click", function () { handleHumanMove(state.passAction); });
 document.querySelector("#confirmSetup").addEventListener("click", function () { closeSetup(); addEvent("对局配置已保存", "SETUP"); render(); });
 document.querySelector("#openSetupButton").addEventListener("click", openSetup);

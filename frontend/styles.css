@@ -250,3 +250,8 @@ body.light .step-button { border-color: rgba(15, 118, 110, .2); color: #17352f; 
 
 .interval-slider { display: flex; align-items: center; gap: 7px; width: 135px; color: var(--muted); font-size: 9px; }
 .interval-slider input { width: 90px; accent-color: var(--orange); }
+
+/* 房间列表 */
+.room-list{display:flex;flex-direction:column;gap:8px;margin-top:8px}
+.room-item{width:100%;text-align:left;padding:10px 12px;border-radius:8px;border:1px solid rgba(0,0,0,.14);background:rgba(255,255,255,.65);cursor:pointer;font:inherit;color:inherit;transition:background .15s}
+.room-item:hover{background:rgba(255,255,255,.95)}

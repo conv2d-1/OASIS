@@ -1,7 +1,11 @@
 @echo off
+chcp 65001 >nul
 setlocal
 cd /d "%~dp0"
-echo OASIS frontend is running at http://127.0.0.1:4173/
-echo Keep this window open while using the page.
-python -m http.server 4173 --bind 127.0.0.1
+
+set "PY=C:\Users\30239\miniconda3\python.exe"
+if not exist "%PY%" set "PY=python"
+
+"%PY%" serve.py --host 0.0.0.0 --port 18080 %*
+echo.
 pause
