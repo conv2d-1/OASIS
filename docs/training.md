@@ -43,6 +43,32 @@ CUDA_VISIBLE_DEVICES="${GPU_IDS:?Set GPU_IDS to two allocated device IDs}" torch
 
 CPU 使用 Gloo，GPU 使用 NCCL。每个 rank 生成全局 `--episodes` 的一部分，自博弈及 RGSC 局面池按 rank 持有。每轮同步优化步数和批大小，梯度由 DDP 聚合。rank 0 负责竞技场和存档，再广播接受或回滚后的权重。DDP 的采样与 BatchNorm 统计会随 rank 数量变化。
 
+
+## 8×8 黑白棋异步训练
+
+在 Linux 上，从已安装项目依赖的环境和仓库根目录运行。先设置 CUDA_VISIBLE_DEVICES 为一张已分配的 GPU，再选择一个独立的输出目录。
+
+~~~bash
+python -m scripts.train_othello_async \
+  --algorithm rgsc --checkpoint-dir checkpoints/othello8-rgsc \
+  --seed 117 --simulations 25 --actors 12 --games-per-actor 24 \
+  --max-batch 33792 --checkpoint-every 3000
+~~~
+
+将算法改为 alphazero 可运行 AlphaZero。每个进程在单张 GPU 上独立训练，CPU actor 生成自博弈数据，CUDA 执行批量推理和优化。默认使用 BF16 和 fused Adam，学习率为 0.001。每手做 25 次 PUCT 模拟，搜索深度上限为 32，推理批上限为 512，回放容量为 500,000 条。训练批由显存探测决定。可用 --stop-after-updates 为验证运行设置步数上限，或用 --learning-rate 覆盖初始及续训学习率。
+
+如果安装了 tmux，可以在同一环境中启动后台会话。后台脚本沿用已选 GPU，并将错误输出写到 train.stderr。
+
+~~~bash
+bash scripts/launch_othello_async.sh othello8-rgsc checkpoints/othello8-rgsc \
+  --algorithm rgsc --checkpoint-every 3000
+~~~
+
+- train.jsonl 每约 15 秒记录一次最近批次的 loss、自博弈计数、回放大小、显存和推理指标。RGSC 另外记录遗憾和排序损失。
+- latest.pth.tar 约每 120 秒更新一次。milestones/step-000003000.pth.tar 等文件按优化步数独立保留。两类权重都能用于现有评估和网页。
+- state.pt 用于续训。默认与权重一起保存。指定 --work-dir 后，工作目录保存约每 120 秒更新的状态，输出目录在首次保存、里程碑和正常退出时保存完整状态。
+- 在输出目录创建 pause.request 即可请求保存并停训。续训时删除该标记，以相同算法和输出目录重新启动。回放容量应至少容纳存档中的样本。
+
 ## 评估和网页
 
 ```bash

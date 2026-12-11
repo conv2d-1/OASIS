@@ -31,6 +31,50 @@ def suffix_regrets(chosen_q, outcomes):
     return np.cumsum(errors[::-1])[::-1] / np.arange(len(errors), 0, -1)
 
 
+def _sample_priority(priorities, rng, temperature):
+    priorities = np.asarray(priorities)
+    weights = np.ones_like(priorities, dtype=np.float64)
+    positive = priorities > 0
+    if positive.any():
+        logits = np.log(priorities[positive])
+        weights.fill(0)
+        weights[positive] = np.exp((logits - logits.max()) / temperature)
+    return int(rng.choice(len(weights), p=weights / weights.sum()))
+
+
+class RegretPool:
+    """A per-actor archive of restart positions keyed by their move prefixes."""
+
+    def __init__(self, config):
+        self.config = config
+        self.entries = {}
+
+    def offer(self, prefix, state, regret):
+        if not prefix or state.winner is not None or prefix in self.entries:
+            return
+        if len(self.entries) >= self.config.capacity:
+            lowest = min(self.entries, key=lambda key: self.entries[key][1])
+            if regret <= self.entries[lowest][1]:
+                return
+            del self.entries[lowest]
+        self.entries[prefix] = state, float(regret)
+
+    def sample(self, rng):
+        keys = list(self.entries)
+        priorities = [self.entries[key][1] for key in keys]
+        prefix = keys[_sample_priority(priorities, rng, self.config.temperature)]
+        return prefix, self.entries[prefix][0]
+
+    def update(self, prefix, regret):
+        if prefix in self.entries:
+            state, previous = self.entries[prefix]
+            ema = self.config.ema
+            self.entries[prefix] = state, (1 - ema) * previous + ema * regret
+
+    def snapshot(self):
+        return [(prefix, regret) for prefix, (_, regret) in self.entries.items()]
+
+
 class RegretCoach(Coach):
     def __init__(self, game, nnet, args, *, config, seed):
         super().__init__(game, nnet, args)
@@ -51,14 +95,8 @@ class RegretCoach(Coach):
         self.moves = []
         if not self.warming_up and self.archive and self.rng.random() < self.config.restart_probability:
             keys = list(self.archive)
-            priorities = np.array([item[0] for item in self.archive.values()])
-            weights = np.ones_like(priorities)
-            positive = priorities > 0
-            if positive.any():
-                logits = np.log(priorities[positive])
-                weights[:] = 0
-                weights[positive] = np.exp((logits - logits.max()) / self.config.temperature)
-            self.opening = keys[int(self.rng.choice(len(keys), p=weights / weights.sum()))]
+            priorities = [item[0] for item in self.archive.values()]
+            self.opening = keys[_sample_priority(priorities, self.rng, self.config.temperature)]
             _, board, player, ply = self.archive[self.opening]
             self.restarts += 1
             # The tree stores a canonical board. The episode needs the real colors.
