@@ -7,5 +7,6 @@ class RandomPlayer:
     def __init__(self, game):
         self.game = game
 
-    def play(self, board):
-        return np.random.choice(np.flatnonzero(self.game.getValidMoves(board, 1)))
+    def __call__(self, board: np.ndarray) -> int:
+        actions = np.flatnonzero(self.game.getValidMoves(board, 1))
+        return int(np.random.choice(actions))

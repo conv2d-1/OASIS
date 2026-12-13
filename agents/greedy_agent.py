@@ -7,10 +7,10 @@ class GreedyOthelloPlayer:
     def __init__(self, game):
         self.game = game
 
-    def play(self, board):
+    def __call__(self, board: np.ndarray) -> int:
         valids = self.game.getValidMoves(board, 1)
         candidates = []
         for action in np.flatnonzero(valids):
             next_board, _ = self.game.getNextState(board, 1, action)
             candidates.append((-self.game.getScore(next_board, 1), action))
-        return min(candidates)[1]
+        return int(min(candidates)[1])

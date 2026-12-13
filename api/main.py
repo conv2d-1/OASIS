@@ -27,6 +27,7 @@ app.add_middleware(
 class PlayerConfig(BaseModel):
     type: str
     simulations: int = Field(default=50, ge=1, le=2000)
+    cpuct: float = 1.0
     depth: int = Field(default=4, ge=1, le=32)
     checkpoint: str | None = None
 

@@ -39,6 +39,21 @@ python -m scripts.evaluate human results/best.pth.tar
 python -m scripts.evaluate results/checkpoint_1.pth.tar results/best.pth.tar --games 2 --verbose
 ```
 
+## 批量评测
+
+`python -m scripts.evaluate` 默认读取 [评测模板](configs/evaluation_yaml_template.yaml)。用 `--config` 指定实验文件，`--match` 选择同名对阵，`--plan` 只预览对阵、权重和局数。完整模板需要本地训练日志和权重。
+
+- 在 `players` 中定义玩家，用 `player1` 和 `player2` 引用。支持 `random`、`greedy`、`alphabeta`、`mcts`、`alphazero` 和 `rgsc`。后两种用 `checkpoint` 指定固定权重，或用 `runs` 将训练种子映射到训练目录。
+- 默认按固定参数对战。`sweep` 扫描一方的单个搜索参数（`simulations`、`cpuct` 或 `depth`）。`steps` 按训练种子和更新步数配对权重，设为 `common` 时取每个种子下双方共有的步数。两种扫描分别配置。
+- `openings.moves` 指定开局序列，也可用 `from_jsonl` 从棋谱提取开局。`limit` 限制开局数量，`swap_colors` 控制是否交换执色。
+- 黑白棋无合法落子时自动跳过。跳过计入棋谱和总手数，不调用玩家，也不计入决策次数和耗时。
+- `workers` 控制并行局数，`--workers` 可临时覆盖。多进程使用 CPU，每个进程独立加载权重，`cpu_threads` 控制每个进程的 PyTorch 线程数。
+- `checkpoint_dir` 和 `output_dir` 相对 YAML 所在目录解析。`runs` 和 `checkpoint` 相对 `checkpoint_dir` 解析。
+
+每次运行在 `output_dir` 下新建带时间戳的目录，保存配置（`config.yaml`）、棋谱（`games.jsonl`）和统计（`summary.csv`）。得分率取 `player1` 视角，胜一分、和半分、负零分。按步数配对时，`by_step.csv` 对各训练种子等权汇总。更新步数相同时，实际采样量仍可能不同，详见 `positions`。
+
+`--plots` 逐手回放核验并生成 PNG。固定对阵绘制热图，参数和权重扫描绘制折线图。`python -m scripts.analyze` 用 `--input` 复查评测目录并重绘，或用 `--config` 读取训练日志，单独生成 `training.csv` 和损失曲线。
+
 ## AlphaZero 自博弈训练
 
 ```powershell
@@ -85,8 +100,15 @@ OASIS/
 │   ├── serve.py
 │   └── start.bat
 ├── configs/
+│   └── evaluation_yaml_template.yaml
+├── evaluation/
+│   ├── checkpoints.py
+│   ├── runner.py
+│   ├── metrics.py
+│   └── plots.py
 ├── tests/
 ├── scripts/
+│   ├── analyze.py
 │   ├── serve_api.py
 │   ├── train.py
 │   └── evaluate.py

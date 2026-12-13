@@ -8,20 +8,20 @@ from search.mcts import MCTS
 
 
 class AlphaZeroAgent:
-    """Saved-model player migrated from the original CLI implementation."""
+    """Use a saved policy and value network to guide MCTS."""
 
-    def __init__(self, game, checkpoint, simulations, *, regret=False):
+    def __init__(self, game, checkpoint, simulations, *, regret=False, cpuct=1.0, device=None):
         self.game = game
-        self.model = NNetWrapper(game, regret=regret)
+        self.args = SimpleNamespace(numMCTSSims=simulations, cpuct=cpuct)
+
         path = Path(checkpoint)
+        self.model = NNetWrapper(game, regret=regret, device=device)
         self.model.load_checkpoint(path.parent, path.name)
-        self.args = SimpleNamespace(numMCTSSims=simulations, cpuct=1.0)
-        self.search = None
+        self.startGame()
 
     def startGame(self):
         self.search = MCTS(self.game, self.model, self.args)
 
-    def __call__(self, board):
-        if self.search is None:
-            self.startGame()
-        return np.argmax(self.search.getActionProb(board, temp=0))
+    def __call__(self, board: np.ndarray) -> int:
+        probabilities = self.search.getActionProb(board, temp=0)
+        return int(np.argmax(probabilities))

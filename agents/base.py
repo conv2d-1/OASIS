@@ -1,4 +1,9 @@
+from collections.abc import Callable
+
 import numpy as np
+
+# The player to move is +1 on the canonical board. Return a game action index.
+Agent = Callable[[np.ndarray], int]
 
 
 class HumanOthelloPlayer:
@@ -7,14 +12,14 @@ class HumanOthelloPlayer:
     def __init__(self, game):
         self.game = game
 
-    def play(self, board):
+    def __call__(self, board: np.ndarray) -> int:
         valid = self.game.getValidMoves(board, 1)
-        rows, cols = self.game.getBoardSize()
-        pass_action = rows * cols
-        if self.game.name == "othello" and valid[pass_action]:
+        pass_action = self.game.pass_action
+        if pass_action is not None and valid[pass_action]:
             print("No legal placement. Passing.")
             return pass_action
 
+        rows, cols = self.game.getBoardSize()
         actions = np.flatnonzero(valid)
         gravity = self.game.name == "connect4"
         print("Legal columns:" if gravity else "Legal moves (row, column):",
@@ -33,6 +38,3 @@ class HumanOthelloPlayer:
                 if valid[action]:
                     return action
             print("Illegal move.")
-
-
-# TODO: Introduce a shared typed Agent interface after the legacy player call sites are migrated.
