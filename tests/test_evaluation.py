@@ -11,6 +11,7 @@ from evaluation.runner import read_openings, run_series
 from games import make_game
 from models.networks import NNetWrapper
 from scripts import evaluate
+from scripts.analyze import analyze_training
 from training.async_othello import Checkpoints
 from training.evaluator import Arena
 
@@ -254,6 +255,46 @@ def test_milestone_selection_matches_seed_and_step(tmp_path):
     players["player2"]["runs"] = {118: "az"}
     with pytest.raises(ValueError, match="training seeds"):
         list(pair_checkpoints(players, tmp_path, "common"))
+
+
+def test_checkpoint_saved_before_its_milestone_log(tmp_path):
+    players = {
+        "player1": {"type": "rgsc", "runs": {117: "run"}},
+        "player2": {"type": "greedy"},
+    }
+    run = tmp_path / "run"
+    folder = run / "milestones"
+    folder.mkdir(parents=True)
+    for step in (3000, 6000):
+        (folder / f"step-{step:09d}.pth.tar").touch()
+    record = {"event": "milestone", "updates": 3000, "positions": 12345}
+    (run / "train.jsonl").write_text(json.dumps(record))
+
+    with pytest.warns(UserWarning, match="6000"):
+        pairs = pair_checkpoints(players, tmp_path, "common")
+        checkpoints = {step: pair["player1"] for _, step, pair in pairs}
+
+    assert checkpoints[3000]["positions"] == 12345
+    assert checkpoints[6000]["updates"] == 6000
+    assert "positions" not in checkpoints[6000]
+
+
+def test_training_runs_default_to_yaml_directory(tmp_path):
+    run = tmp_path / "run"
+    run.mkdir()
+    record = {"event": "metrics", "updates": 10, "policy_loss": 0.8, "value_loss": 0.2}
+    (run / "train.jsonl").write_text(json.dumps(record))
+    config = {
+        "players": {"AZ": {"type": "alphazero", "runs": {117: "run"}}},
+        "output_dir": "results",
+    }
+    path = tmp_path / "experiment.yaml"
+    path.write_text(yaml.safe_dump(config))
+
+    output = analyze_training(path)
+    saved = yaml.safe_load((output / "config.yaml").read_text(encoding="utf-8"))
+    assert saved["checkpoint_dir"] == str(tmp_path.resolve())
+    assert (output / "training.csv").is_file()
 
 
 def test_async_export_loads_with_actual_update_count(tmp_path):

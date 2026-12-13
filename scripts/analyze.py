@@ -28,7 +28,7 @@ def analyze_training(path: Path) -> Path:
     with path.open(encoding="utf-8") as stream:
         config = yaml.safe_load(stream)
 
-    root = path.parent / config["checkpoint_dir"]
+    root = (path.parent / config.get("checkpoint_dir", ".")).resolve()
     runs = {}
     for name, player in config["players"].items():
         for seed, folder in player.get("runs", {}).items():
@@ -47,7 +47,7 @@ def analyze_training(path: Path) -> Path:
     output = (path.parent / config["output_dir"]).resolve() / path.stem
     output.mkdir(parents=True, exist_ok=True)
 
-    config["checkpoint_dir"] = str(root.resolve())
+    config["checkpoint_dir"] = str(root)
     config["output_dir"] = str(output.parent)
     with (output / "config.yaml").open("w", encoding="utf-8") as stream:
         yaml.safe_dump(config, stream, sort_keys=False)

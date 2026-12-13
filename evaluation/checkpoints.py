@@ -2,6 +2,7 @@
 
 import json
 import re
+import warnings
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -96,7 +97,14 @@ def pair_checkpoints(players: dict, root: Path, steps: list[int] | str) -> Itera
                 player["checkpoint"] = str(paths[step])
                 player["updates"] = step
                 if side in positions:
-                    player["positions"] = positions[side][step]
+                    if step in positions[side]:
+                        player["positions"] = positions[side][step]
+                    else:
+                        warnings.warn(
+                            f"No milestone for update {step} in {runs[side][seed]}/train.jsonl. "
+                            "Leaving positions unset.",
+                            stacklevel=2,
+                        )
                 pair[side] = player
 
             yield seed, step, pair
