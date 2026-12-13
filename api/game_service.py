@@ -3,7 +3,8 @@ from pathlib import Path
 from time import perf_counter
 from uuid import uuid4
 
-from agents.factory import build_agent, choose_action
+from agents.base import Agent
+from agents.factory import build_agent
 from games import make_game
 from othello.game import Game
 from othello.state import GameState
@@ -15,7 +16,7 @@ class GameSession:
     game: Game
     state: GameState
     players: dict
-    agents: dict
+    agents: dict[str, Agent | None]
     moves: list[dict] = field(default_factory=list)
 
     @property
@@ -72,25 +73,25 @@ class GameManager:
         return session
 
     def _auto_pass(self, session: GameSession) -> None:
-        """No legal placement -> pass automatically; both stuck -> the game ends."""
-        board_size = session.state.board.shape[0]
-        pass_action = board_size * board_size
-        for _ in range(2):
-            if session.finished:
-                return
-            valid = session.game.getValidMoves(session.state.board, session.state.current_player)
-            if valid[:pass_action].any() or not valid[pass_action]:
-                return
-            player = session.state.current_player
-            session.state = session.game.nextState(session.state, pass_action)
-            session.moves.append({
-                "step": len(session.moves) + 1,
-                "player": player,
-                "action": pass_action,
-                "source": "pass",
-                "inference_ms": None,
-                "board": session.state.board.tolist(),
-            })
+        """A game with no legal placements for either side is already finished."""
+        pass_action = session.game.pass_action
+        if session.finished or pass_action is None:
+            return
+
+        player = session.state.current_player
+        valid = session.game.getValidMoves(session.state.board, player)
+        if not valid[pass_action]:
+            return
+
+        session.state = session.game.nextState(session.state, pass_action)
+        session.moves.append({
+            "step": len(session.moves) + 1,
+            "player": player,
+            "action": pass_action,
+            "source": "pass",
+            "inference_ms": None,
+            "board": session.state.board.tolist(),
+        })
 
     def step(self, session: GameSession) -> GameSession:
         if session.finished:
@@ -99,8 +100,10 @@ class GameManager:
         agent = session.agents[side]
         if agent is None:
             raise ValueError("current player is human")
+        state = session.state
         started_at = perf_counter()
-        action = choose_action(agent, session.game.getCanonicalForm(session.state.board, session.state.current_player))
+        canonical = session.game.getCanonicalForm(state.board, state.current_player)
+        action = agent(canonical)
         inference_ms = (perf_counter() - started_at) * 1000
         return self.apply(session, action, "agent", inference_ms=inference_ms)
 
@@ -117,13 +120,11 @@ class GameManager:
 
     def response(self, session: GameSession) -> dict:
         board = session.state.board
-        pass_action = None
+        pass_action = session.game.pass_action
         valid: list[int] = []
         opponent_valid: list[int] = []
         side = "black" if session.state.current_player == 1 else "white"
         rows, cols = session.game.getBoardSize()
-        if session.game.name == "othello":
-            pass_action = rows * cols
         if not session.finished:
             valid = [int(i) for i, value in enumerate(session.game.getValidMoves(board, session.state.current_player)) if value]
             opponent_valid = [int(i) for i, value in enumerate(session.game.getValidMoves(board, -session.state.current_player)) if value]

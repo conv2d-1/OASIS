@@ -6,6 +6,8 @@ from .state import GameState
 
 
 class Game:
+    pass_action: int | None = None
+
     # TODO: Replace this legacy AlphaZero-General interface with a typed protocol.
     def __init__(self):
         pass
@@ -67,6 +69,7 @@ class OthelloGame(Game):
 
     def __init__(self, n):
         self.n = n
+        self.pass_action = n * n
 
     def getInitBoard(self):
         # return initial board (numpy board)
@@ -78,8 +81,7 @@ class OthelloGame(Game):
         return (self.n, self.n)
 
     def getActionSize(self):
-        # return number of actions
-        return self.n*self.n + 1
+        return self.pass_action + 1
 
     def getNextState(self, board, player, action):
         # if player takes action on board, return next (board,player)

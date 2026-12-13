@@ -171,3 +171,4 @@ class NNetWrapper(NeuralNet):
                 raise ValueError("checkpoint cannot initialize the RGSC model")
         else:
             self.nnet.load_state_dict(checkpoint["state_dict"])
+        self.checkpoint_updates = checkpoint.get("updates")

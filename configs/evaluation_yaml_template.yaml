@@ -1,0 +1,124 @@
+# Copy this template for each experiment and remove unused matches and players.
+# Preview with python -m scripts.evaluate --config configs/evaluation_yaml_template.yaml --plan
+# Run with python -m scripts.evaluate --config configs/evaluation_yaml_template.yaml --plots
+
+game: othello            # othello / gomoku / connect4
+board_size: 8            # Use N or [rows, cols]. Match the openings and weights to the board.
+seed: 117                # Evaluation seed. Training seeds are listed under runs.
+workers: 4               # Concurrent CPU processes. Set to 1 for serial evaluation.
+cpu_threads: 2           # PyTorch CPU threads per process
+elo_anchor: null         # Set to a fixed player2 name (e.g. Greedy) for relative Elo.
+
+# Paths are relative to this file. Each run gets its own <config>-<timestamp> directory.
+checkpoint_dir: ../checkpoints/othello8
+output_dir: ../results/evaluation
+
+# Player names are aliases. Paths in checkpoint and runs are relative to checkpoint_dir.
+players:
+  Random:
+    type: random
+  Greedy:
+    type: greedy
+  AlphaBeta:
+    type: alphabeta
+    depth: 4
+  MCTS:
+    type: mcts
+    simulations: 50      # Simulations per move. A sweep overrides this value.
+    cpuct: 1.0           # Exploration coefficient
+
+  # Fixed weights for direct matches, search sweeps or a fixed opponent.
+  RGSC_fixed:
+    type: rgsc
+    checkpoint: rgsc-gpu4/milestones/step-000012000.pth.tar
+    simulations: 25
+    cpuct: 1.0
+  AlphaZero_fixed:
+    type: alphazero
+    checkpoint: alphazero-gpu3/milestones/step-000012000.pth.tar
+    simulations: 25
+    cpuct: 1.0
+
+  # For step comparisons, map each training seed to its run directory.
+  RGSC:
+    type: rgsc
+    simulations: 25
+    cpuct: 1.0
+    runs:
+      117: rgsc-gpu4
+      118: rgsc-gpu6
+  AlphaZero:
+    type: alphazero
+    simulations: 25
+    cpuct: 1.0
+    runs:
+      117: alphazero-gpu3
+      118: alphazero-gpu5
+
+# --match selects all entries with the same name. Use at most one of sweep and steps per entry.
+matches:
+  # Scores are reported from the perspective of player1.
+  - name: fixed_match
+    player1: Greedy
+    player2: Random
+
+  # Uncomment these three lines to enable --match fixed_checkpoint.
+  # - name: fixed_checkpoint
+  #   player1: RGSC_fixed
+  #   player2: AlphaZero_fixed
+
+  # Vary one search parameter for one player. Fixed checkpoints also work here.
+  - name: parameter_sweep
+    player1: MCTS
+    player2: Greedy
+    sweep:
+      player1.simulations: [10, 25]
+      # player1.cpuct: [0.5, 1.0, 2.0]  # Use instead of player1.simulations.
+
+  # Sweep the search depth of the second player.
+  # - name: depth_sweep
+  #   player1: Greedy
+  #   player2: AlphaBeta
+  #   sweep:
+  #     player2.depth: [2, 4]
+
+  # Pair checkpoints by training seed and optimizer update.
+  # To track one player over time, use a fixed opponent such as Greedy or AlphaZero_fixed.
+  - name: checkpoint_sweep
+    player1: RGSC
+    player2: AlphaZero
+    steps: [3000, 6000, 9000, 12000]
+    # steps: common      # Use all shared updates per seed instead of the explicit list.
+
+openings:
+  swap_colors: true      # Play both colors per opening. If false, player1 always plays black.
+  limit: 2               # Remove this line to use all 24 openings.
+  # Choose one source. Remove the moves list below when using either alternative.
+  # from_jsonl: ../results/evaluation/exp01-<timestamp>/games.jsonl
+  # moves: [[]]          # Standard starting position
+  # Openings from othello8-eval-24589-30296/rgsc-vs-az.jsonl in pair order.
+  moves:
+    - [44, 29, 18, 43, 30, 22]
+    - [19, 20, 37, 34, 33, 44]
+    - [37, 45, 44, 29, 46, 53]
+    - [19, 18, 17, 43, 45, 37]
+    - [26, 20, 37, 44, 13, 30]
+    - [37, 45, 44, 29, 22, 34]
+    - [19, 18, 17, 11, 44, 29]
+    - [19, 20, 21, 18, 44, 11]
+    - [26, 20, 45, 34, 18, 10]
+    - [26, 20, 21, 22, 37, 34]
+    - [44, 29, 22, 52, 53, 43]
+    - [37, 43, 26, 19, 34, 46]
+    - [44, 43, 34, 29, 21, 52]
+    - [19, 18, 26, 34, 33, 17]
+    - [19, 18, 17, 34, 43, 9]
+    - [37, 43, 34, 41, 33, 25]
+    - [19, 34, 45, 21, 33, 42]
+    - [19, 20, 21, 18, 37, 22]
+    - [44, 43, 18, 45, 52, 37]
+    - [44, 43, 42, 29, 18, 52]
+    - [44, 43, 42, 29, 21, 45]
+    - [26, 18, 10, 43, 44, 45]
+    - [26, 18, 19, 20, 29, 38]
+    - [37, 29, 19, 43, 45, 26]

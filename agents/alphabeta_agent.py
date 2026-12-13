@@ -8,7 +8,7 @@ class AlphaBetaAgent:
         self.game = game
         self.depth = max(1, int(depth))
 
-    def choose_action(self, board):
+    def __call__(self, board: np.ndarray) -> int:
         valid = np.flatnonzero(self.game.getValidMoves(board, 1))
         best_action = int(valid[0])
         best_value = -math.inf
@@ -38,6 +38,3 @@ class AlphaBetaAgent:
             if alpha >= beta:
                 break
         return value
-
-    def __call__(self, board):
-        return self.choose_action(board)

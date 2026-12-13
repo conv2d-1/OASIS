@@ -1,10 +1,11 @@
-"""Agent construction helpers for the API service."""
+"""Shared player construction for the API and offline evaluation."""
 
 from pathlib import Path
 from pickle import UnpicklingError
 
 from agents.alphabeta_agent import AlphaBetaAgent
 from agents.alphazero_agent import AlphaZeroAgent
+from agents.base import Agent
 from agents.greedy_agent import GreedyOthelloPlayer
 from agents.mcts_agent import MCTSAgent
 from agents.random_agent import RandomPlayer
@@ -68,31 +69,30 @@ def resolve_checkpoint(root: Path, checkpoint: str | None) -> Path:
     raise FileNotFoundError(f"checkpoint not found: {checkpoint}")
 
 
-def build_agent(root: Path, game, config: dict):
+def build_agent(root: Path, game, config: dict, *, device: str | None = None) -> Agent | None:
     agent_type = config["type"]
+
     if agent_type == "human":
         return None
     if agent_type == "random":
         return RandomPlayer(game)
     if agent_type == "greedy":
         return GreedyOthelloPlayer(game)
-    if agent_type == "mcts":
-        return MCTSAgent(game, simulations=config.get("simulations", 50))
     if agent_type == "alphabeta":
         return AlphaBetaAgent(game, depth=config.get("depth", 4))
+
+    simulations = config.get("simulations", 50)
+    cpuct = config.get("cpuct", 1.0)
+    if agent_type == "mcts":
+        return MCTSAgent(game, simulations=simulations, cpuct=cpuct)
+
     if agent_type in ("alphazero", "rgsc"):
         checkpoint = resolve_checkpoint(root, config.get("checkpoint"))
-        metadata = checkpoint_spec(checkpoint)
-        if metadata != (game.name, game.getBoardSize(), agent_type == "rgsc"):
+        expected = (game.name, game.getBoardSize(), agent_type == "rgsc")
+        if checkpoint_spec(checkpoint) != expected:
             raise ValueError("checkpoint does not match the selected game, board size or algorithm")
+
         agent = RGSCAgent if agent_type == "rgsc" else AlphaZeroAgent
-        return agent(game, checkpoint, config.get("simulations", 50))
+        return agent(game, checkpoint, simulations, cpuct=cpuct, device=device)
+
     raise ValueError(f"unknown agent type: {agent_type}")
-
-
-def choose_action(agent, board):
-    if hasattr(agent, "choose_action"):
-        return int(agent.choose_action(board))
-    if hasattr(agent, "play"):
-        return int(agent.play(board))
-    return int(agent(board))

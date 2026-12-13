@@ -22,12 +22,15 @@ class MCTSAgent:
     def __init__(self, game, simulations=50, cpuct=1.0):
         self.game = game
         self.evaluator = HeuristicEvaluator(game)
-        self.args = SimpleNamespace(numMCTSSims=max(1, int(simulations)), cpuct=float(cpuct))
-        self.search = MCTS(game, self.evaluator, self.args)
+        self.args = SimpleNamespace(
+            numMCTSSims=max(1, int(simulations)),
+            cpuct=float(cpuct),
+        )
+        self.startGame()
 
-    def choose_action(self, board):
+    def startGame(self):
+        self.search = MCTS(self.game, self.evaluator, self.args)
+
+    def __call__(self, board: np.ndarray) -> int:
         probabilities = self.search.getActionProb(board, temp=0)
         return int(np.argmax(probabilities))
-
-    def __call__(self, board):
-        return self.choose_action(board)

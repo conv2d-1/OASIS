@@ -1,6 +1,9 @@
 import logging
+from time import perf_counter
 
 from tqdm import tqdm
+
+from agents.base import Agent
 
 log = logging.getLogger(__name__)
 
@@ -10,10 +13,10 @@ class Arena():
     An Arena class where any 2 agents can be pit against each other.
     """
 
-    def __init__(self, player1, player2, game, display=None):
+    def __init__(self, player1: Agent, player2: Agent, game, display=None):
         """
         Input:
-            player 1,2: two functions that takes board as input, return action
+            player1, player2: agents that take a canonical board and return an action
             game: Game object
             display: a function that takes board as input and prints it (e.g.
                      display in othello.game). Is necessary for verbose
@@ -37,25 +40,52 @@ class Arena():
             or
                 draw result returned from the game that is neither 1, -1, nor 0.
         """
+        board, _, _ = self.play_opening((), verbose=verbose)
+        return self.game.getGameEnded(board, 1)
+
+    def play_opening(self, opening, *, verbose=False):
+        """
+        Play the opening moves before asking either player to choose an action.
+
+        Return the final board, all moves and the decision times in seconds
+        for each color. Opening moves and forced passes count toward game
+        length but require no player decision.
+        """
         players = [self.player2, None, self.player1]
         curPlayer = 1
         board = self.game.getInitBoard()
-        it = 0
+        moves = list(opening)
+        seconds = {1: [], -1: []}
+        pass_action = self.game.pass_action
+
+        for action in moves:
+            if (self.game.getGameEnded(board, curPlayer) or
+                    not self.game.getValidMoves(board, curPlayer)[action]):
+                raise ValueError(f"illegal opening action: {action}")
+            board, curPlayer = self.game.getNextState(board, curPlayer, action)
 
         for player in players[0], players[2]:
             if hasattr(player, "startGame"):
                 player.startGame()
 
         while self.game.getGameEnded(board, curPlayer) == 0:
-            it += 1
             if verbose:
                 assert self.display
-                print("Turn ", str(it), "Player ", str(curPlayer))
+                print("Turn ", len(moves) + 1, "Player ", str(curPlayer))
                 self.display(board)
-            action = players[curPlayer + 1](self.game.getCanonicalForm(board, curPlayer))
 
-            valids = self.game.getValidMoves(self.game.getCanonicalForm(board, curPlayer), 1)
+            canonical = self.game.getCanonicalForm(board, curPlayer)
+            valids = self.game.getValidMoves(canonical, 1)
+            if pass_action is not None and valids[pass_action]:
+                action = pass_action
+                if verbose:
+                    print("No legal placement. Passing.")
+            else:
+                start = perf_counter()
+                action = players[curPlayer + 1](canonical)
+                seconds[curPlayer].append(perf_counter() - start)
 
+            moves.append(int(action))
             if valids[action] == 0:
                 log.error(f'Action {action} is not valid!')
                 log.debug(f'valids = {valids}')
@@ -74,9 +104,11 @@ class Arena():
 
         if verbose:
             assert self.display
-            print("Game over: Turn ", str(it), "Result ", str(self.game.getGameEnded(board, 1)))
+            result = self.game.getGameEnded(board, 1)
+            print("Game over: Turn ", len(moves), "Result ", str(result))
             self.display(board)
-        return self.game.getGameEnded(board, 1)
+
+        return board, moves, seconds
 
     def playGames(self, num, verbose=False):
         """
